@@ -1,0 +1,77 @@
+# ── Секреты — никогда не коммитить ──
+telegram_config.json
+obsidian_config.json
+channels_config.json
+.env
+.env.*
+!.env.example
+
+# ── Кэш / системное ──
+__pycache__/
+*.pyc
+.DS_Store
+
+# ── Логи / локи / pid — все ──
+*.log
+*.lock
+*.pid
+
+# ── Бэкапы кода (физический архив — отдельным этапом) ──
+*.backup_*
+*.bak
+*.bak_*
+*.bak.*
+
+# ── Runtime-состояние и кэши ──
+last_scan_cache.json
+channel_signals_cache.json
+active_signals.json
+channel_accuracy.json
+claude_rt_state.json
+cooldown_cache.json
+dynamic_blacklist.json
+expansion_cooldown.json
+pump_alert_state.json
+.free_data_cache.json
+.score_gate_check_done
+.unlock_fetch_checkpoint.json
+skills-lock.json
+
+# ── Базы данных ──
+*.db
+*.db-shm
+*.db-wal
+
+# ── Runtime-каталоги (состояние, не код) ──
+outcomes/
+data/
+charts/
+tv_charts/
+
+# ── Сгенерированные данные анализа (код .py и доки .md остаются в git) ──
+dump_analysis/*.csv
+dump_analysis/*.json
+dump_analysis/plots/
+pump_analysis/*.csv
+pump_analysis/*.json
+pump_analysis/plots/
+pump_analysis/catalyst_data/
+pump_analysis/klines_5m/
+pump_analysis/klines_15m/
+pump_analysis/klines_1h/
+backtests/*.json
+backtests/*.csv
+calibration/*.json
+calibration/*.png
+calibration/*.md
+
+# ── Архивы гигиены (P1-6): gzip-логи, файловые бэкапы, снапшоты данных ──
+archive/logs/
+archive/file_backups/
+archive/outcomes_backups/
+
+# ── Инструменты (Claude Code / Cursor / CodeGraph) ──
+.codegraph/
+.cursor/
+.agents/
+.claude/
