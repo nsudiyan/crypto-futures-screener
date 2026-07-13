@@ -1,0 +1,81 @@
+КОД-РЕВЬЮ изменений 06.07 — ручная верификация (воркфлоу упал на session-limit
+до запуска верификаторов; 6 finders дали 53 кандидата, 33 уникальных; ниже —
+проверенные мной по коду 2026-07-07).
+
+ВЫВОД ВОРКФЛОУ «0 находок» БЫЛ ЛОЖНЫМ: verified=0 потому что 43 verifier-агента
+умерли с session-limit, а не потому что находки опровергнуты.
+
+=== ПОДТВЕРЖДЕНО (по убыванию важности) ===
+
+HIGH-1 [app.js:331, ×3 finders] comboPeak keyed by symbol, живёт всю сессию.
+  Старый пик ≥8% от прошлой связки по монете НАВСЕГДА убивает новую связку по
+  той же монете (comboAlive: peakRef=max(...,comboPeak[sym]); if peakRef>=8 →
+  снять). На iOS-PWA сессия долгая, связки — самый ценный сетап (VANRY +146%).
+  Фикс: ключ symbol|post_ts, чистить при смене поста.
+
+HIGH-2 [push_send.py:45, ×5 finders] «"410" in out or "404" in out» ДО проверки
+  returncode, подстрокой по stdout+stderr. Если npx сам падает («npm error 404
+  package not found», сетевой сбой) → живая подписка удаляется молча → пуши
+  перестают приходить без следа. Фикс: якорить statusCode, проверять после rc.
+
+MED-1 [pump_watch.py:283, ×2] live_break_pass пишет IGNITE_BREAKS очередь
+  БЕЗУСЛОВНО, даже если send_tg вернул False. Недоставленный 🔻 помечается
+  доставленным навсегда (WATCH подхватит очередь → break_sent=True). Медленный
+  путь при fail ретраил бы. Фикс: писать очередь только при sent.
+
+MED-2 [dashboard_feed.py:551 + :468, ×3] волновой кап пуша и entry_candidates.csv
+  НЕ совпадают с фронтовым волновым фильтром: server «len(new_rows)>=5 в тик,
+  awk в счёте», front «≥5 NON-awk в одном 5-мин бакете». Рассинхрон push↔UI +
+  forward-test CSV логирует волну, которую UI скрывает → CSV меряет не ту
+  популяцию (ТОТ ЖЕ класс, что чинили сегодня в bias_accuracy!).
+
+MED-3 [dashboard_feed.py:544, ×5] ENTRY_SEEN trim sorted(seen)[-3000:] — ключи
+  'SYMBOL|ts' сортируются лексикографически, обрезка выкидывает алфавитно-ранние
+  (AAVE,ADA), не старые → log-once ломается при >3000 ключей. Аналог combo:748
+  [-500:] (LOW, порог дальше). Фикс: хранить по времени (dict ts) или deque.
+
+MED-4 [app.js:509, ×2] renderLive(feed) на первом btcRet24-тике = no-op:
+  реконсиляция «if(!same)» пропускает rebuild при неизменном наборе → weatherTag
+  (погодная плашка) не рисуется до смены набора сигналов. Фича не работает на
+  первой загрузке. Фикс: отдельный проход обновления плашек или force-rebuild.
+
+LOW-1 [app.js:305, ×3] sweepTag: getUTCHours()+3 без %24 → «24:15/25:40/26:xx»
+  для игл в UTC 21–23ч (МСК 00–02ч). Косметика, врёт время. Фикс: %24 или
+  использовать существующий MSK Intl-хелпер (стр 16).
+
+LOW-2 [pump_watch.py:272, ×3] live_break_pass бьёт по одному тику lastPrice
+  (BREAK_TOL 0.5%), медленный путь ждёт ЗАКРЫТИЯ 15m бара. Игла-вынос ниже
+  plateau_low*0.995 = ложный 🔻. BY-DESIGN (брат просил скорость 06.07), но
+  риск ложных сломов на стоп-хантах. Рекоменд.: 2 тика подряд / N сек ниже плато.
+
+=== CLEANUP (ponytail-гигиена, не баги) ===
+- _fetch_5m_closed vs sweep_block — дублируют fetch закрытых 5м-баров.
+- combos_block:635 — свой naive-UTC парс вместо parse_naive_utc().
+- pump_watch_block() зовётся 3×/тик (475/640/761) — можно 1×.
+- новые детекторы (sweep/combos/entry) без runnable selfcheck (нарушение ponytail).
+- 60с тик: до ~53 последовательных HTTP + npx-спавны без параллелизма (нагрузка).
+
+Ни одной КРИТИЧЕСКОЙ (данные/деньги/секреты-утечка). Секреты (push_vapid/subs,
+combo_push_seen) в .gitignore подтверждены НЕ в публичном фиде. VAPID в ps —
+локальная машина, приемлемо. entry_logged.json КОММИТИТСЯ в git [.gitignore:103
+finder] — не секрет, но мусор дедуп-стейта, стоит игнорить.
+
+=== ПОЧИНЕНО 2026-07-07 (аккуратно, боевую логику слома НЕ трогал) ===
+HIGH-1 comboPeak: ключ symbol|post_ts + чистка осиротевших в renderCombos ✓
+HIGH-2 push_send: _subscription_expired() — 410/404 только от push-сервиса, НЕ
+  при npm/сеть/таймаут; вынесено в чистую функцию + selfcheck (7 кейсов) ✓
+MED-1 pump_watch: очередь IGNITE_BREAKS пишется только при sent (fail→ретрай) ✓
+MED-2/-4 log_entry_candidates: волновой фильтр (≥5 non-awk одного 5-мин скана
+  не лог/не пуш; CSV=UI) + пуш-кап заменён (волна убрана выше, [:3] от спама) ✓
+  + [11] round→floor бакета на фронте (совпал с сервером) ✓
+MED-3 seen хронологический list (entry [-3000], combo [-500]) вместо sorted() ✓
+MED-4 renderLive(feed, force) — force при первом btcRet24 → weatherTag рисуется ✓
+LOW-1 sweepTag: (getUTCHours()+3)%24 ✓
+[22] combo_push_seen пишется только при changed ✓
+[.gitignore] entry_logged.json → gitignore + git rm --cached ✓
+Юниты: push selfcheck 7 кейсов, хронобрезка, волновой фильтр — все PASS.
+Прод: 0 console errors, зоны входа первые, weatherTag отработал.
+
+НЕ ТРОГАЛ (осознанно): LOW-2 one-tick слом плато — by-design (брат просил
+скорость 06.07), боевой сигнал; менять = ломать заказанное. Отдельно, если нужно
+подтверждение 2 тика. Cleanup (дубли fetch, pump_watch_block ×3) — не баги.
